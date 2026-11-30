@@ -1,4 +1,4 @@
-import { btcb2HourlyCloses, btcb2Prices, btcb2UsdFromTickers, validPrice } from '../../tasks/price-feeds/blake2b-price';
+import { btcb2HourlyCloses, btcb2Prices, btcb2UsdFromCoinCodex, btcb2UsdFromNonKYC, nonKYCCandlesUrl, validPrice } from '../../tasks/price-feeds/blake2b-price';
 
 const rates = { rates: {
   btc: { value: 1, type: 'crypto' },
@@ -8,13 +8,23 @@ const rates = { rates: {
 } };
 
 describe('BTCB2 prices', () => {
-  test('dollars are the BTCB2_USDC last trade, and nothing else is', () => {
-    expect(btcb2UsdFromTickers({ BTCB2_USDC: { last_price: 439.82 }, BTCB2_BTC: { last_price: 0.005 } })).toBe(439.82);
-    expect(btcb2UsdFromTickers({ BTCB2_BTC: { last_price: 0.005 } })).toBeNull();
-    expect(btcb2UsdFromTickers({ BTCB2_USDC: { last_price: 0 } })).toBeNull(); // never traded
-    expect(btcb2UsdFromTickers(undefined)).toBeNull();
+  test('dollars are NonKYC\'s BTCB2_USDT last trade while it trades, and nothing else is', () => {
+    const market = { symbol: 'BTCB2/USDT', lastPrice: '203.31', bestBid: '203.05', bestAsk: '204.07', isActive: true, isPaused: false };
+    expect(btcb2UsdFromNonKYC(market)).toBe(203.31);
+    expect(btcb2UsdFromNonKYC({ ...market, symbol: 'BTCB2/BTC' })).toBeNull();
+    expect(btcb2UsdFromNonKYC({ ...market, isActive: false })).toBeNull();
+    expect(btcb2UsdFromNonKYC({ ...market, isPaused: true })).toBeNull();
+    expect(btcb2UsdFromNonKYC({ ...market, lastPrice: '0' })).toBeNull(); // never traded
+    expect(btcb2UsdFromNonKYC(undefined)).toBeNull();
     expect(validPrice('12.5')).toBe(12.5);
     expect(validPrice(-1)).toBeNull();
+  });
+
+  test('CoinCodex stands in for this coin only', () => {
+    expect(btcb2UsdFromCoinCodex({ symbol: 'BTCB21', slug: 'bitcoin-blake2b', last_price_usd: 204.2017 })).toBe(204.2017);
+    // CoinCodex's own "BTCB2" is another coin.
+    expect(btcb2UsdFromCoinCodex({ symbol: 'BTCB2', slug: 'bitcoin-avalanche-bridged-btc-b', last_price_usd: 58800 })).toBeNull();
+    expect(btcb2UsdFromCoinCodex(null)).toBeNull();
   });
 
   test('other currencies go through Coingecko\'s ratio, which cancels BTC out', () => {
@@ -25,24 +35,26 @@ describe('BTCB2 prices', () => {
     expect(p.GBP).toBe(-1); // not quoted: unknown, not a dollar figure
   });
 
-  test('without Neoxa nothing is known; without Coingecko dollars still are', () => {
+  test('without a dollar price nothing is known; without Coingecko dollars still are', () => {
     expect(btcb2Prices(null, rates, ['USD', 'EUR'])).toEqual({ USD: -1, EUR: -1 });
     expect(btcb2Prices(440, undefined, ['USD', 'EUR'])).toEqual({ USD: 440, EUR: -1 });
   });
 
   test('candles become finished hours\' closes, oldest first, skipping dust and the open hour', () => {
-    const closes = btcb2HourlyCloses({ candles: [
-      { time: 7200, open: 162, close: 160.055423, volume: 7.03 },
-      { time: 3600, open: 161, close: 162, volume: 24.7 },
-      { time: 1800, open: 77000, close: 78201, volume: 0.000029 }, // a listing's dust trade
-      { time: 10800, open: 1, close: 0, volume: 5 },
-      { time: 14400, open: 150, close: 151, volume: 5 }, // still open at `now`
+    // NonKYC's bars are timed in milliseconds.
+    const closes = btcb2HourlyCloses({ bars: [
+      { time: 7200000, open: 162, close: 160.055423, volume: 7.03 },
+      { time: 3600000, open: 161, close: 162, volume: 24.7 },
+      { time: 1800000, open: 471.16, close: 471.16, volume: 0.001 }, // a listing's dust trade
+      { time: 10800000, open: 1, close: 0, volume: 5 },
+      { time: 14400000, open: 150, close: 151, volume: 5 }, // still open at `now`
       { time: 'x', open: 1, close: 1, volume: 5 },
-    ] }, 16000);
+    ], meta: { noData: false } }, 16000);
     expect(closes).toEqual([
       { time: 3600, close: 162 },
       { time: 7200, close: 160.06 },
     ]);
-    expect(btcb2HourlyCloses({ success: false })).toEqual([]);
+    expect(btcb2HourlyCloses({ meta: { noData: true } })).toEqual([]);
+    expect(nonKYCCandlesUrl(1796083200)).toContain('symbol=BTCB2_USDT&resolution=60&from=1788220800&to=1796083200&');
   });
 });

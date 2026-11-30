@@ -2,27 +2,38 @@ import { query } from '../../utils/axios-query';
 
 /**
  * The fiat price of the BLAKE2b chain's coin (BTCB2), the way Lightning Fork's
- * dashboard and Sparrow BLAKE2b get it.
+ * dashboard gets it.
  *
- * BTCB2 trades on neoxa.exchange, and its deepest dollar market there is
- * BTCB2_USDC, so that pair's last trade is the dollar price; USDC is treated as
- * a dollar. It is not BTCB2_BTC times an outside BTC price, the obvious
- * construction: Neoxa's BTC market is thin enough to drift a few percent from
- * the wider market, and multiplying by an outside price counts that gap twice.
+ * BTCB2 trades on NonKYC, and its dollar market there is BTCB2_USDT, so that
+ * pair's last trade is the dollar price; USDT is treated as a dollar. It is not
+ * BTCB2_BTC times an outside BTC price, the obvious construction: a thin BTC
+ * market can drift a few percent from the wider market, and multiplying by an
+ * outside price counts that gap twice. While NonKYC cannot be read, or has
+ * paused the market, CoinCodex's price for the coin stands in (BTCB21 there,
+ * shown as XBT; its own "BTCB2" is another coin, so the slug is checked).
  * Other currencies borrow a conversion from Coingecko's rate table, the ratio
  * of its BTC-in-currency quote to its BTC-in-dollars quote, which cancels BTC
  * out, so what bitcoin on the other chain is worth cannot reach the result.
  *
- * History comes from the hourly candles behind Neoxa's own trading chart
- * (`/api/exchange/candles/<pair>`), which reach back to the pair's listing on
- * 2026-09-01. Its documented feeds (the CMC and CoinGecko ones) carry only the
- * latest trades.
+ * History comes from NonKYC's hourly candles for the pair, which reach back to
+ * its listing on 2026-09-05. Until the Neoxa exchange was breached and closed
+ * at the end of November 2026, BTCB2 was priced from Neoxa, whose history
+ * reached back to 2026-09-01; hours already recorded from it are kept.
  */
 
-export const NEOXA_TICKER_URL = 'https://neoxa.exchange/api/v1/cmc/ticker';
+export const NONKYC_MARKET_URL = 'https://api.nonkyc.io/api/v2/market/getbysymbol/BTCB2_USDT';
+export const NONKYC_SYMBOL = 'BTCB2/USDT';
+export const COINCODEX_URL = 'https://coincodex.com/api/coincodex/get_coin/BTCB21';
+export const COINCODEX_SLUG = 'bitcoin-blake2b';
 export const COINGECKO_RATES_URL = 'https://api.coingecko.com/api/v3/exchange_rates';
-export const BTCB2_USD_PAIR = 'BTCB2_USDC';
-export const NEOXA_CANDLES_URL = `https://neoxa.exchange/api/exchange/candles/${BTCB2_USD_PAIR}?interval=1h&limit=5000`;
+
+/** BTCB2's first listing, 2026-09-01: where the history asked for starts. */
+export const LISTING_TIME = 1788220800;
+
+/** NonKYC's hourly candles for BTCB2_USDT from the listing to `now` (seconds). */
+export function nonKYCCandlesUrl(now: number = Math.floor(Date.now() / 1000)): string {
+  return `https://api.nonkyc.io/api/v2/market/candles?symbol=BTCB2_USDT&resolution=60&from=${LISTING_TIME}&to=${now}&countBack=5000&firstDataRequest=1`;
+}
 
 /**
  * The first block of the BLAKE2b chain that the SHA256 chain does not share,
@@ -44,13 +55,23 @@ export function validPrice(value: unknown): number | null {
   return price;
 }
 
-/** BTCB2 in dollars from Neoxa's ticker feed, an object keyed by pair. */
-export function btcb2UsdFromTickers(tickers: any): number | null {
-  if (!tickers || typeof tickers !== 'object') {
+/** BTCB2 in dollars from NonKYC's BTCB2_USDT market, or null if it is not trading. */
+export function btcb2UsdFromNonKYC(market: any): number | null {
+  if (!market || typeof market !== 'object' || market.symbol !== NONKYC_SYMBOL) {
     return null;
   }
-  const ticker = tickers[BTCB2_USD_PAIR];
-  return ticker ? validPrice(ticker.last_price) : null;
+  if (market.isActive !== true || market.isPaused === true) {
+    return null;
+  }
+  return validPrice(market.lastPrice);
+}
+
+/** BTCB2 in dollars from CoinCodex, or null if the answer is not for this coin. */
+export function btcb2UsdFromCoinCodex(coin: any): number | null {
+  if (!coin || typeof coin !== 'object' || coin.slug !== COINCODEX_SLUG) {
+    return null;
+  }
+  return validPrice(coin.last_price_usd);
 }
 
 /** What Coingecko's rate table says one bitcoin is worth in a currency, whatever case it uses. */
@@ -65,7 +86,7 @@ function btcIn(rates: any, currency: string): number | null {
 
 /**
  * BTCB2 in each currency, rounded to cents, or -1 where it is not known: dollars
- * need only Neoxa, and the rest also need Coingecko to quote both the currency
+ * need only NonKYC or CoinCodex, and the rest also need Coingecko to quote both the currency
  * and dollars. A dollar figure under another currency's name is worse than none.
  */
 export function btcb2Prices(btcb2Usd: number | null, rates: any, currencies: string[]): { [currency: string]: number } {
@@ -95,30 +116,34 @@ export async function $fetchCoingeckoRates(): Promise<any> {
 
 /** @asyncUnsafe */
 export async function $fetchBtcb2Prices(currencies: string[]): Promise<{ [currency: string]: number }> {
-  const tickers = await query(NEOXA_TICKER_URL);
+  let usd = btcb2UsdFromNonKYC(await query(NONKYC_MARKET_URL).catch(() => undefined));
+  if (usd === null) {
+    usd = btcb2UsdFromCoinCodex(await query(COINCODEX_URL).catch(() => undefined));
+  }
   // Dollars do not need the rate table, so its absence costs only the other currencies.
   const rates = await query(COINGECKO_RATES_URL).catch(() => undefined);
-  return btcb2Prices(btcb2UsdFromTickers(tickers), rates, currencies);
+  return btcb2Prices(usd, rates, currencies);
 }
 
 /**
- * Less than this much BTCB2 traded in an hour is not a price. The pair's first
- * hours on 2026-09-01 were dust trades at bitcoin-like prices (0.00003 BTCB2 at
- * $78,201, 0.0003 at $68,000) before the market found its level near $100; a
- * real hour moves tens of BTCB2.
+ * Less than this much BTCB2 traded in an hour is not a price. A pair's first
+ * hours are dust trades at odd prices (on Neoxa, 0.00003 BTCB2 at $78,201 on
+ * 2026-09-01; on NonKYC, 0.001 at $471 on 2026-09-05) before the market finds
+ * its level; a real hour moves tens of BTCB2.
  */
 export const MIN_CANDLE_VOLUME = 0.01;
 
 /**
- * Hourly BTCB2 dollar prices from Neoxa's candles: each finished hour's close,
- * keyed by the hour's start, which is how the Kraken history is keyed too.
- * Oldest first. The hour still in progress is left to the live price.
+ * Hourly BTCB2 dollar prices from NonKYC's candles: each finished hour's close,
+ * keyed by the hour's start in seconds (NonKYC gives milliseconds), which is
+ * how the Kraken history is keyed too. Oldest first. The hour still in
+ * progress is left to the live price.
  */
 export function btcb2HourlyCloses(response: any, now: number = Date.now() / 1000): { time: number, close: number }[] {
-  const candles = Array.isArray(response?.candles) ? response.candles : [];
+  const candles = Array.isArray(response?.bars) ? response.bars : [];
   const out: { time: number, close: number }[] = [];
   for (const candle of candles) {
-    const time = Number(candle?.time);
+    const time = Number(candle?.time) / 1000;
     const close = validPrice(candle?.close);
     const volume = Number(candle?.volume);
     if (!Number.isInteger(time) || time <= 0 || time + 3600 > now || close === null ||
@@ -132,5 +157,5 @@ export function btcb2HourlyCloses(response: any, now: number = Date.now() / 1000
 
 /** @asyncUnsafe */
 export async function $fetchBtcb2HourlyCloses(): Promise<{ time: number, close: number }[]> {
-  return btcb2HourlyCloses(await query(NEOXA_CANDLES_URL));
+  return btcb2HourlyCloses(await query(nonKYCCandlesUrl()));
 }

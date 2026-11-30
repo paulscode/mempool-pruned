@@ -204,7 +204,7 @@ class PriceUpdater {
   /**
    * The two mainnet chains share every block below FORK_HEIGHT and so every
    * exchange price before the fork, and after it their coins are priced apart:
-   * the BLAKE2b chain's from Neoxa (see blake2b-price.ts), the SHA256 chain's from
+   * the BLAKE2b chain's from NonKYC (see blake2b-price.ts), the SHA256 chain's from
    * the exchanges as upstream does. Which one the node follows is told by block
    * BLAKE2B_MARKER.height, as Lightning Fork does. Until the node has that block
    * there is no telling, and nothing is fetched or recorded rather than guessed.
@@ -231,12 +231,12 @@ class PriceUpdater {
       // What was loaded at start may be the other chain's, deleted just now.
       await this.$initializeLatestPriceWithDb();
     }
-    logger.info(`Prices follow the ${this.chain === 'blake2b' ? 'BLAKE2b chain (Neoxa BTCB2)' : 'SHA256 chain (exchanges)'} from the fork at ${new Date(this.forkTime * 1000).toISOString()}`, logger.tags.mining);
+    logger.info(`Prices follow the ${this.chain === 'blake2b' ? 'BLAKE2b chain (NonKYC BTCB2)' : 'SHA256 chain (exchanges)'} from the fork at ${new Date(this.forkTime * 1000).toISOString()}`, logger.tags.mining);
   }
 
   /**
-   * BTCB2 prices from Neoxa's hourly candles, for the hours not recorded yet.
-   * Neoxa quotes dollars; other currencies are converted at today's Coingecko
+   * BTCB2 prices from NonKYC's hourly candles, for the hours not recorded yet.
+   * NonKYC quotes dollars (USDT); other currencies are converted at today's Coingecko
    * ratio, which is what the explorer would do for a currency a row lacks, and
    * a row lacking them would also leave the explorer's own conversion rates,
    * which it takes from the newest row, at zero. The fork itself gets the first real hour's price, so that a transaction
@@ -248,7 +248,7 @@ class PriceUpdater {
   private async $insertBtcb2History(): Promise<void> {
     const closes = await $fetchBtcb2HourlyCloses();
     if (closes.length === 0) {
-      logger.warn(`No BTCB2 price history from Neoxa; trying again later`, logger.tags.mining);
+      logger.warn(`No BTCB2 price history from NonKYC; trying again later`, logger.tags.mining);
       return;
     }
     const existing = new Set(await PricesRepository.$getPricesTimes());
@@ -270,7 +270,7 @@ class PriceUpdater {
       ++inserted;
     }
     if (inserted > 0) {
-      logger.notice(`Inserted ${inserted} hourly BTCB2 prices from Neoxa into the db`, logger.tags.mining);
+      logger.notice(`Inserted ${inserted} hourly BTCB2 prices from NonKYC into the db`, logger.tags.mining);
     }
   }
 
@@ -393,7 +393,7 @@ class PriceUpdater {
     if (this.latestPrices.USD === -1) {
       logger.warn(`No ${coin} price available, falling back to latest known price: ${JSON.stringify(this.latestGoodPrices)}`);
     } else {
-      logger.info(`Latest ${coin} fiat ${this.chain === 'blake2b' ? '(Neoxa)' : 'averaged'} price: ${JSON.stringify(this.latestGoodPrices)}`);
+      logger.info(`Latest ${coin} fiat ${this.chain === 'blake2b' ? '(NonKYC)' : 'averaged'} price: ${JSON.stringify(this.latestGoodPrices)}`);
     }
 
     if (this.ratesChangedCallback && this.latestGoodPrices.USD > 0) {
@@ -444,7 +444,7 @@ class PriceUpdater {
     await this.$insertMissingRecentPrices('hour');
 
     // Exchange history stops at the fork on the BLAKE2b chain (see
-    // PricesRepository.exchangePricesEnd); Neoxa's takes over from there.
+    // PricesRepository.exchangePricesEnd); NonKYC's takes over from there.
     if (this.chain === 'blake2b') {
       await this.$insertBtcb2History();
     }
