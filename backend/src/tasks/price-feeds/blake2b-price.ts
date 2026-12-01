@@ -30,9 +30,26 @@ export const COINGECKO_RATES_URL = 'https://api.coingecko.com/api/v3/exchange_ra
 /** BTCB2's first listing, 2026-09-01: where the history asked for starts. */
 export const LISTING_TIME = 1788220800;
 
-/** NonKYC's hourly candles for BTCB2_USDT from the listing to `now` (seconds). */
-export function nonKYCCandlesUrl(now: number = Math.floor(Date.now() / 1000)): string {
-  return `https://api.nonkyc.io/api/v2/market/candles?symbol=BTCB2_USDT&resolution=60&from=${LISTING_TIME}&to=${now}&countBack=5000&firstDataRequest=1`;
+/** How many hours one request for candles covers. */
+export const CANDLES_WINDOW_HOURS = 1000;
+
+/**
+ * NonKYC's hourly candles for BTCB2_USDT from `from` to `to` (seconds). Without
+ * firstDataRequest, NonKYC answers for that window; with it, it answers the
+ * newest countBack hours whatever the window, which would leave out the
+ * earliest hours once there are more of them than that.
+ */
+export function nonKYCCandlesUrl(from: number, to: number): string {
+  return `https://api.nonkyc.io/api/v2/market/candles?symbol=BTCB2_USDT&resolution=60&from=${from}&to=${to}&countBack=${CANDLES_WINDOW_HOURS}`;
+}
+
+/** The windows from the listing to `now` (seconds), oldest first. */
+export function candleWindows(now: number): { from: number, to: number }[] {
+  const out: { from: number, to: number }[] = [];
+  for (let from = LISTING_TIME; from < now; from += CANDLES_WINDOW_HOURS * 3600) {
+    out.push({ from, to: Math.min(now, from + CANDLES_WINDOW_HOURS * 3600) });
+  }
+  return out;
 }
 
 /**
@@ -157,5 +174,13 @@ export function btcb2HourlyCloses(response: any, now: number = Date.now() / 1000
 
 /** @asyncUnsafe */
 export async function $fetchBtcb2HourlyCloses(): Promise<{ time: number, close: number }[]> {
-  return btcb2HourlyCloses(await query(nonKYCCandlesUrl()));
+  const now = Math.floor(Date.now() / 1000);
+  const byTime = new Map<number, number>();
+  for (const w of candleWindows(now)) {
+    // A window that fails leaves its hours for the next run.
+    for (const c of btcb2HourlyCloses(await query(nonKYCCandlesUrl(w.from, w.to)).catch(() => undefined), now)) {
+      byTime.set(c.time, c.close);
+    }
+  }
+  return [...byTime.entries()].map(([time, close]) => ({ time, close })).sort((a, b) => a.time - b.time);
 }

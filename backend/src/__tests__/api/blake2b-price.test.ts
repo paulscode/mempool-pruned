@@ -1,4 +1,4 @@
-import { btcb2HourlyCloses, btcb2Prices, btcb2UsdFromCoinCodex, btcb2UsdFromNonKYC, nonKYCCandlesUrl, validPrice } from '../../tasks/price-feeds/blake2b-price';
+import { btcb2HourlyCloses, btcb2Prices, btcb2UsdFromCoinCodex, btcb2UsdFromNonKYC, nonKYCCandlesUrl, candleWindows, validPrice } from '../../tasks/price-feeds/blake2b-price';
 
 const rates = { rates: {
   btc: { value: 1, type: 'crypto' },
@@ -55,6 +55,13 @@ describe('BTCB2 prices', () => {
       { time: 7200, close: 160.06 },
     ]);
     expect(btcb2HourlyCloses({ meta: { noData: true } })).toEqual([]);
-    expect(nonKYCCandlesUrl(1796083200)).toContain('symbol=BTCB2_USDT&resolution=60&from=1788220800&to=1796083200&');
+    expect(nonKYCCandlesUrl(1788220800, 1791820800)).toBe('https://api.nonkyc.io/api/v2/market/candles?symbol=BTCB2_USDT&resolution=60&from=1788220800&to=1791820800&countBack=1000');
+    // From the listing to now in windows of 1000 hours, the last one short.
+    const w = candleWindows(1788220800 + 2500 * 3600);
+    expect(w).toEqual([
+      { from: 1788220800, to: 1788220800 + 1000 * 3600 },
+      { from: 1788220800 + 1000 * 3600, to: 1788220800 + 2000 * 3600 },
+      { from: 1788220800 + 2000 * 3600, to: 1788220800 + 2500 * 3600 },
+    ]);
   });
 });
