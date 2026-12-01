@@ -9,11 +9,12 @@ import { query } from '../../utils/axios-query';
  * history are the same), so that pair's last trade is the dollar price; USDT is
  * treated as a dollar. The old BTCB2_ symbols are not asked for, since NonKYC
  * could give them to another coin, and a market reply counts only if it names
- * the coin as "Bitcoin Blake2B". It is not XBT_BTC times an outside BTC price, the obvious construction: a thin BTC
- * market can drift a few percent from the wider market, and multiplying by an
- * outside price counts that gap twice. While NonKYC cannot be read, or has
- * paused the market, CoinCodex's price for the coin stands in (BTCB21 there,
- * shown as XBT; its own "BTCB2" is another coin, so the slug is checked).
+ * the coin as "Bitcoin Blake2B". It is not XBT_BTC times an outside BTC price,
+ * the obvious construction: a thin BTC market can drift a few percent from the
+ * wider market, and multiplying by an outside price counts that gap twice.
+ * While NonKYC cannot be read, or has paused the market, CoinCodex's price for
+ * the coin stands in (BTCB21 there, shown as XBT; its own "BTCB2" is another
+ * coin, so the slug is checked).
  * Other currencies borrow a conversion from Coingecko's rate table, the ratio
  * of its BTC-in-currency quote to its BTC-in-dollars quote, which cancels BTC
  * out, so what bitcoin on the other chain is worth cannot reach the result.
