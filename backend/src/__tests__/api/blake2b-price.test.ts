@@ -8,16 +8,27 @@ const rates = { rates: {
 } };
 
 describe('BTCB2 prices', () => {
-  test('dollars are NonKYC\'s BTCB2_USDT last trade while it trades, and nothing else is', () => {
-    const market = { symbol: 'BTCB2/USDT', lastPrice: '203.31', bestBid: '203.05', bestAsk: '204.07', isActive: true, isPaused: false };
+  test('dollars are NonKYC\'s XBT_USDT last trade while it trades, and nothing else is', () => {
+    const market = { symbol: 'XBT/USDT', primaryName: 'Bitcoin Blake2B', primaryTicker: 'XBT', lastPrice: '203.31', bestBid: '203.05', bestAsk: '204.07', isActive: true, isPaused: false };
     expect(btcb2UsdFromNonKYC(market)).toBe(203.31);
-    expect(btcb2UsdFromNonKYC({ ...market, symbol: 'BTCB2/BTC' })).toBeNull();
+    expect(btcb2UsdFromNonKYC({ ...market, symbol: 'XBT/BTC' })).toBeNull();
     expect(btcb2UsdFromNonKYC({ ...market, isActive: false })).toBeNull();
     expect(btcb2UsdFromNonKYC({ ...market, isPaused: true })).toBeNull();
     expect(btcb2UsdFromNonKYC({ ...market, lastPrice: '0' })).toBeNull(); // never traded
     expect(btcb2UsdFromNonKYC(undefined)).toBeNull();
     expect(validPrice('12.5')).toBe(12.5);
     expect(validPrice(-1)).toBeNull();
+  });
+
+  test('a NonKYC market counts only if it names this coin', () => {
+    const market = { symbol: 'XBT/USDT', primaryName: 'Bitcoin Blake2B', primaryTicker: 'XBT', lastPrice: '170.25', isActive: true, isPaused: false };
+    expect(btcb2UsdFromNonKYC({ ...market, primaryName: 'BITCOIN BLAKE2B' })).toBe(170.25); // case does not matter
+    // Another coin under the same symbol, or a reply without a name, is no price.
+    expect(btcb2UsdFromNonKYC({ ...market, primaryName: 'Some Other Coin' })).toBeNull();
+    expect(btcb2UsdFromNonKYC({ ...market, primaryName: undefined })).toBeNull();
+    expect(btcb2UsdFromNonKYC({ ...market, primaryName: 42 })).toBeNull();
+    // The old symbol is not this coin's any more.
+    expect(btcb2UsdFromNonKYC({ ...market, symbol: 'BTCB2/USDT' })).toBeNull();
   });
 
   test('CoinCodex stands in for this coin only', () => {
@@ -55,7 +66,7 @@ describe('BTCB2 prices', () => {
       { time: 7200, close: 160.06 },
     ]);
     expect(btcb2HourlyCloses({ meta: { noData: true } })).toEqual([]);
-    expect(nonKYCCandlesUrl(1788220800, 1791820800)).toBe('https://api.nonkyc.io/api/v2/market/candles?symbol=BTCB2_USDT&resolution=60&from=1788220800&to=1791820800&countBack=1000');
+    expect(nonKYCCandlesUrl(1788220800, 1791820800)).toBe('https://api.nonkyc.io/api/v2/market/candles?symbol=XBT_USDT&resolution=60&from=1788220800&to=1791820800&countBack=1000');
     // From the listing to now in windows of 1000 hours, the last one short.
     const w = candleWindows(1788220800 + 2500 * 3600);
     expect(w).toEqual([

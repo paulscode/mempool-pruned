@@ -4,9 +4,12 @@ import { query } from '../../utils/axios-query';
  * The fiat price of the BLAKE2b chain's coin (BTCB2), the way Lightning Fork's
  * dashboard gets it.
  *
- * BTCB2 trades on NonKYC, and its dollar market there is BTCB2_USDT, so that
- * pair's last trade is the dollar price; USDT is treated as a dollar. It is not
- * BTCB2_BTC times an outside BTC price, the obvious construction: a thin BTC
+ * BTCB2 trades on NonKYC, and its dollar market there is XBT_USDT (NonKYC
+ * renamed the coin's ticker from BTCB2 to XBT on 2026-12-01; the market and its
+ * history are the same), so that pair's last trade is the dollar price; USDT is
+ * treated as a dollar. The old BTCB2_ symbols are not asked for, since NonKYC
+ * could give them to another coin, and a market reply counts only if it names
+ * the coin as "Bitcoin Blake2B". It is not XBT_BTC times an outside BTC price, the obvious construction: a thin BTC
  * market can drift a few percent from the wider market, and multiplying by an
  * outside price counts that gap twice. While NonKYC cannot be read, or has
  * paused the market, CoinCodex's price for the coin stands in (BTCB21 there,
@@ -21,8 +24,10 @@ import { query } from '../../utils/axios-query';
  * reached back to 2026-09-01; hours already recorded from it are kept.
  */
 
-export const NONKYC_MARKET_URL = 'https://api.nonkyc.io/api/v2/market/getbysymbol/BTCB2_USDT';
-export const NONKYC_SYMBOL = 'BTCB2/USDT';
+export const NONKYC_MARKET_URL = 'https://api.nonkyc.io/api/v2/market/getbysymbol/XBT_USDT';
+export const NONKYC_SYMBOL = 'XBT/USDT';
+/** The coin's name in NonKYC's market reply, compared without regard to case. */
+export const NONKYC_COIN_NAME = 'Bitcoin Blake2B';
 export const COINCODEX_URL = 'https://coincodex.com/api/coincodex/get_coin/BTCB21';
 export const COINCODEX_SLUG = 'bitcoin-blake2b';
 export const COINGECKO_RATES_URL = 'https://api.coingecko.com/api/v3/exchange_rates';
@@ -34,13 +39,13 @@ export const LISTING_TIME = 1788220800;
 export const CANDLES_WINDOW_HOURS = 1000;
 
 /**
- * NonKYC's hourly candles for BTCB2_USDT from `from` to `to` (seconds). Without
+ * NonKYC's hourly candles for XBT_USDT from `from` to `to` (seconds). Without
  * firstDataRequest, NonKYC answers for that window; with it, it answers the
  * newest countBack hours whatever the window, which would leave out the
  * earliest hours once there are more of them than that.
  */
 export function nonKYCCandlesUrl(from: number, to: number): string {
-  return `https://api.nonkyc.io/api/v2/market/candles?symbol=BTCB2_USDT&resolution=60&from=${from}&to=${to}&countBack=${CANDLES_WINDOW_HOURS}`;
+  return `https://api.nonkyc.io/api/v2/market/candles?symbol=XBT_USDT&resolution=60&from=${from}&to=${to}&countBack=${CANDLES_WINDOW_HOURS}`;
 }
 
 /** The windows from the listing to `now` (seconds), oldest first. */
@@ -72,9 +77,15 @@ export function validPrice(value: unknown): number | null {
   return price;
 }
 
-/** BTCB2 in dollars from NonKYC's BTCB2_USDT market, or null if it is not trading. */
+/**
+ * BTCB2 in dollars from NonKYC's XBT_USDT market, or null if it is not trading
+ * or the reply is not for this coin.
+ */
 export function btcb2UsdFromNonKYC(market: any): number | null {
   if (!market || typeof market !== 'object' || market.symbol !== NONKYC_SYMBOL) {
+    return null;
+  }
+  if (typeof market.primaryName !== 'string' || market.primaryName.toLowerCase() !== NONKYC_COIN_NAME.toLowerCase()) {
     return null;
   }
   if (market.isActive !== true || market.isPaused === true) {
