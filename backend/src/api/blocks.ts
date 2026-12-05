@@ -1052,7 +1052,7 @@ class Blocks {
         const heightDiff = blockHeightTip % 2016;
         const blockHash = await bitcoinApi.$getBlockHash(blockHeightTip - heightDiff);
         this.updateTimerProgress(timer, 'got block hash for initial difficulty adjustment');
-        const block: IEsploraApi.Block = await bitcoinApi.$getBlock(blockHash);
+        const block = await this.$getBlockTimeAndBits(blockHash);
         this.updateTimerProgress(timer, 'got block for initial difficulty adjustment');
         this.lastDifficultyAdjustmentTime = block.timestamp;
         this.currentBits = block.bits;
@@ -1060,7 +1060,7 @@ class Blocks {
         if (blockHeightTip >= 2016) {
           const previousPeriodBlockHash = await bitcoinApi.$getBlockHash(blockHeightTip - heightDiff - 2016);
           this.updateTimerProgress(timer, 'got previous block hash for initial difficulty adjustment');
-          const previousPeriodBlock: IEsploraApi.Block = await bitcoinApi.$getBlock(previousPeriodBlockHash);
+          const previousPeriodBlock = await this.$getBlockTimeAndBits(previousPeriodBlockHash);
           this.updateTimerProgress(timer, 'got previous block for initial difficulty adjustment');
           if (['liquid', 'liquidtestnet'].includes(config.MEMPOOL.NETWORK)) {
             this.previousDifficultyRetarget = NaN;
@@ -1258,12 +1258,33 @@ class Blocks {
     }
   }
 
+  /**
+   * A block's time and bits, which is all the difficulty adjustment and the
+   * quarter-epoch time need.
+   *
+   * On the Core RPC and Electrum backends $getBlock is `getblock` at verbosity 1,
+   * and on a pruned node any block below the prune height then comes from peers
+   * through btc-rpc-proxy: two such fetches at every start, and one 503 blocks
+   * back on every new block, which a node keeping a few days of blocks has
+   * already dropped. The header has both fields and is kept for every block,
+   * pruned or not. Its time is the block's time, BLAKE2b header-v2 time offset
+   * included, as getblock reports it. Esplora keeps upstream's path.
+   */
+  private async $getBlockTimeAndBits(hash: string): Promise<{ timestamp: number, bits: number }> {
+    if (config.MEMPOOL.BACKEND === 'esplora') {
+      const block = await bitcoinApi.$getBlock(hash);
+      return { timestamp: block.timestamp, bits: block.bits };
+    }
+    const header = await bitcoinClient.getBlockHeader(hash, true);
+    return { timestamp: header.time, bits: parseInt(header.bits, 16) };
+  }
+
   /** @asyncUnsafe */
   private async updateQuarterEpochBlockTime(): Promise<void> {
     if (this.currentBlockHeight >= 503) {
       try {
         const quarterEpochBlockHash = await bitcoinApi.$getBlockHash(this.currentBlockHeight - 503);
-        const quarterEpochBlock = await bitcoinApi.$getBlock(quarterEpochBlockHash);
+        const quarterEpochBlock = await this.$getBlockTimeAndBits(quarterEpochBlockHash);
         this.quarterEpochBlockTime = quarterEpochBlock?.timestamp;
       } catch (e) {
       this.quarterEpochBlockTime = null;
