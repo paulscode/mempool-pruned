@@ -57,6 +57,34 @@ export class Common {
   }
 
   /**
+   * A raw block that bitcoinjs-lib can read, which means one with an 80-byte header.
+   *
+   * On the BLAKE2b chain a header-v2 block has a 164-byte header: the same 80 bytes
+   * as before, then 84 bytes of v2 fields (extra nonces, extranonce, time offset,
+   * transaction count, flags, XOR key, height, merge-mining hash). The marker is bit
+   * 31 of the version, its first four bytes little-endian, so the fourth byte's top
+   * bit. bitcoinjs-lib reads 80 bytes and then the transaction count, so given a v2
+   * block it starts in the v2 fields and fails (RangeError in readVarInt).
+   *
+   * The v2 fields are dropped from this parsing copy only. Nothing read from it
+   * depends on them except the time: a v2 block's time is the wire time plus an
+   * optional offset, so callers pass the node's own header time where they have it.
+   * The block hash and weight are never taken from this copy.
+   */
+  static rawBlockWithV1Header(rawBlockHex: string): string {
+    const V1_HEADER_HEX = 80 * 2;
+    const V2_HEADER_HEX = 164 * 2;
+    const isV2 = rawBlockHex.length >= 8 && (parseInt(rawBlockHex.slice(6, 8), 16) & 0x80) !== 0;
+    if (!isV2) {
+      return rawBlockHex;
+    }
+    if (rawBlockHex.length <= V2_HEADER_HEX) {
+      throw new Error('Raw header-v2 block has no transactions');
+    }
+    return rawBlockHex.slice(0, V1_HEADER_HEX) + rawBlockHex.slice(V2_HEADER_HEX);
+  }
+
+  /**
    * getblockstats for a block the node has pruned, from the raw block.
    *
    * getblockstats needs the block's undo data, which pruning discards, and
@@ -76,8 +104,8 @@ export class Common {
    * maximum, and the per-transaction fee figures are that average. A pruned block
    * therefore shows one fee rate across its range rather than a spread.
    */
-  static blockStatsFromRawBlock(rawBlockHex: string, height: number, hash: string, mediantime?: number): IBitcoinApi.BlockStats {
-    const block = bitcoinjs.Block.fromHex(rawBlockHex);
+  static blockStatsFromRawBlock(rawBlockHex: string, height: number, hash: string, mediantime?: number, time?: number): IBitcoinApi.BlockStats {
+    const block = bitcoinjs.Block.fromHex(Common.rawBlockWithV1Header(rawBlockHex));
     const txs = block.transactions ?? [];
     let ins = 0;
     let outs = 0;
@@ -134,7 +162,7 @@ export class Common {
       maxfeerate: avgfeerate,
       maxtxsize: maxTxSize,
       medianfee: avgfee,
-      mediantime: mediantime ?? block.timestamp,
+      mediantime: mediantime ?? time ?? block.timestamp,
       mediantxsize: sizes.length ? sizes[Math.floor(sizes.length / 2)] : 0,
       minfee: avgfee,
       minfeerate: avgfeerate,
@@ -144,7 +172,7 @@ export class Common {
       swtotal_size: swtotalSize,
       swtotal_weight: swtotalWeight,
       swtxs,
-      time: block.timestamp,
+      time: time ?? block.timestamp,
       total_out: totalOut,
       total_size: totalSize,
       total_weight: totalWeight,

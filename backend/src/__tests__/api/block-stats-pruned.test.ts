@@ -80,4 +80,30 @@ describe('Common.blockStatsFromRawBlock', () => {
     expect(s.avgfeerate).toBe(0);
     expect(s.subsidy).toBe(5000000000);
   });
+  /**
+   * A header-v2 block on the BLAKE2b chain: bit 31 of the version set and 84 bytes
+   * of v2 fields after the usual 80. Built from the block above, so every figure
+   * must come out the same, and the time is the node's (the wire time plus any
+   * v2 time offset) when given.
+   */
+  describe('a header-v2 (BLAKE2b) block', () => {
+    const v1 = block.toHex();
+    const versionByte = (parseInt(v1.slice(6, 8), 16) | 0x80).toString(16).padStart(2, '0');
+    const v2 = v1.slice(0, 6) + versionByte + v1.slice(8, 160) + 'cd'.repeat(84) + v1.slice(160);
+
+    test('the v2 fields are dropped for parsing, and nothing else', () => {
+      expect(Common.rawBlockWithV1Header(v2)).toBe(v1.slice(0, 6) + versionByte + v1.slice(8));
+      expect(Common.rawBlockWithV1Header(v1)).toBe(v1);
+    });
+
+    test('gives the same figures as the v1 block, with the time the node reports', () => {
+      const s = Common.blockStatsFromRawBlock(v2, height, 'ab'.repeat(32), 1713570000, 1713571800);
+      expect({ ...s, time: stats.time }).toEqual(stats);
+      expect(s.time).toBe(1713571800);
+    });
+
+    test('a v2 header with nothing after it is refused, not misread', () => {
+      expect(() => Common.blockStatsFromRawBlock(v2.slice(0, 328), height, 'ab'.repeat(32))).toThrow('no transactions');
+    });
+  });
 });

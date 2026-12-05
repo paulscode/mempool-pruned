@@ -409,10 +409,11 @@ class Blocks {
           throw e;
         }
         // The proxy fetches the raw block from peers; see Common.blockStatsFromRawBlock.
-        // The header is kept for every block, pruned or not, and carries the median time.
+        // The header is kept for every block, pruned or not, and carries the median time,
+        // and the block's time with a header-v2 time offset applied.
         const raw: string = await bitcoinClient.getBlock(block.id, 0);
         const header = await bitcoinClient.getBlockHeader(block.id, true);
-        return Common.blockStatsFromRawBlock(raw, block.height, block.id, header?.mediantime);
+        return Common.blockStatsFromRawBlock(raw, block.height, block.id, header?.mediantime, header?.time);
       }
     }
 
